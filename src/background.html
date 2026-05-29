@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>§2 Background — Feature Circuits in LLMs</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['\\(','\\)']], displayMath: [['\\[','\\]']] },
+      options: { skipHtmlTags: ['script','noscript','style','textarea','pre'] }
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js" async></script>
+</head>
+<body>
+<script src="../js/nav.js"></script>
+
+<main>
+  <div class="page-header">
+    <div class="section-label">Section 2</div>
+    <h1>Background</h1>
+    <p class="lead">
+      What features are, why neurons fail as representational primitives, and how superposition
+      explains the emergence of polysemanticity.
+    </p>
+  </div>
+
+  <h2>Features</h2>
+
+  <p>
+    Features are representational primitives in neural networks. They are the smallest units of
+    representation and cannot be decomposed into smaller parts. An example from the image recognition
+    domain is a feature that activates in the presence of a cat. In the language domain, a feature
+    may activate in the presence of a specific entity, such as the Golden Gate Bridge, across all
+    languages.<a href="https://transformer-circuits.pub/2024/scaling-monosemanticity/index.html" class="citation" target="_blank" rel="noopener">[Templeton et al., 2024]</a>
+  </p>
+
+  <p>
+    Ideally, each neuron in an LLM would correspond to exactly one such feature—a
+    <em>monosemantic</em> neuron. This is often the case in the visual domain, where neurons
+    specializing in edges, textures, or objects are frequently observed. Language models, however,
+    behave differently.
+  </p>
+
+  <h2 id="polysemanticity">Polysemanticity &amp; Superposition</h2>
+
+  <p>
+    We would have liked for these features to be certain neurons—such as a neuron that fires on a
+    celebrity name. However, large language models demonstrate a different behaviour where multiple
+    unrelated features are crammed into a single neuron. For example, a neuron fires in the presence
+    of a celebrity name but <em>also</em> a certain food.
+  </p>
+
+  <p>
+    Elhage et al. <a href="https://transformer-circuits.pub/2022/toy_model/index.html" class="citation" target="_blank" rel="noopener">[2022]</a>
+    demonstrate the creation of these <strong>polysemantic neurons</strong> with a phenomenon named
+    <strong>superposition</strong> using a toy model. They demonstrate that the key factors behind
+    superposition are the sparsity of the input features and the ReLU activations. The toy model takes
+    a high-dimensional input vector \(\mathbf{x} \in \mathbb{R}^n\), projects it into a
+    low-dimensional representation \(\mathbf{h} \in \mathbb{R}^m\) using \(W \in \mathbb{R}^{m
+    \times n}\), and then recovers it using \(W^T\). The sparsity of the input features is varied
+    from dense to sparse, and the encoder matrix \(W\) is visualized.
+  </p>
+
+  <figure>
+    <img src="../assets/superpos_2d.png" alt="Superposition in a 2D toy model">
+    <figcaption>
+      Experiment visualization from
+      <a href="./references.html#ref-elhage2022superposition">[Elhage et al., 2022]</a>
+      demonstrating the emergence of superposition with increased sparsity in a simple 2D example.
+      Left: dense inputs produce two orthogonal, interpretable directions. Right: with 90% sparsity,
+      all five features are packed into two dimensions and interfere.
+    </figcaption>
+  </figure>
+
+  <h3>The 2D Case</h3>
+
+  <p>
+    The 2-dimensional case provides a particularly clean visualization. Here, the hidden state has two
+    dimensions (\(m = 2\)) while the input has five features (\(n = 5\)). Thus, \(W\) is a \(2 \times
+    5\) matrix. We can visualize the five 2-dimensional vectors that compose the signals in the
+    hidden state.
+  </p>
+
+  <p>
+    In the <strong>dense input</strong> case (left), two vectors correspond to the two most important
+    input features, while the others are mapped to zero. These two features were the most important
+    (i.e., they caused the most loss when omitted); thus, the network prioritized representing them
+    while discarding the remaining features, behaving essentially like PCA. Note that the discarded
+    features have no connection to the hidden dimension. Although these orthogonal directions are not
+    aligned with the neuron axes, we can interpret the signal by applying a rotation that aligns these
+    directions with the neurons. This yields an interpretable neuron that fires only in the presence of
+    a specific input feature.
+  </p>
+
+  <p>
+    However, with <strong>90% sparsity</strong> (meaning a feature is present only 10% of the time),
+    we see that all five input features are represented in the 2-dimensional hidden state. These
+    features now <em>interfere</em> with each other as they are no longer orthogonal, meaning the
+    presence of one will inherently trigger others. In this case, interpreting the signal is not
+    trivial, as neurons will fire for multiple features.
+  </p>
+
+  <h3>Tangled Networks &amp; Noisily Simulated Disentanglement</h3>
+
+  <p>
+    Consequently, the inner workings of the model are not understandable simply by reading the hidden
+    state signal. These types of networks with emergent superposition are named
+    <strong>tangled networks</strong> and are said to be <em>noisily simulating</em> larger
+    disentangled networks.
+  </p>
+
+  <p>
+    Without the ReLU activation, superposition is not observed regardless of input sparsity. With
+    ReLU, the model gains the capability to filter out negative signals (interference), allowing
+    superposition to emerge. Therefore, <strong>input sparsity and non-linear activations are the
+    primary drivers behind superposition</strong>.
+  </p>
+
+
+  <div class="section-nav">
+    <a href="./introduction.html">
+      <span class="nav-dir">← Previous</span>
+      <span class="nav-title">Introduction</span>
+    </a>
+    <a href="./core-methods.html" class="next">
+      <span class="nav-dir">Next →</span>
+      <span class="nav-title">Core Methods</span>
+    </a>
+  </div>
+</main>
+</body>
+</html>

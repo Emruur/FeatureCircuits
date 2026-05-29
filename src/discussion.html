@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>§6 Discussion — Feature Circuits in LLMs</title>
+
+  <link rel="stylesheet" href="../css/style.css">
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['\\(','\\)']], displayMath: [['\\[','\\]']] },
+      options: { skipHtmlTags: ['script','noscript','style','textarea','pre'] }
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js" async></script>
+</head>
+<body>
+<script src="../js/nav.js"></script>
+
+<main>
+  <div class="page-header">
+    <div class="section-label">Section 6</div>
+    <h1>Discussion</h1>
+    <p class="lead">
+      A paradigm shift in mechanistic interpretability, remaining limitations, and the road ahead
+      for scalable, global, and actionable circuit discovery.
+    </p>
+  </div>
+
+  <!-- ─── Discussion ───────────────────────────────────────────────── -->
+  <h2>Discussion</h2>
+
+  <p>
+    The surveyed works represent a <strong>paradigm shift</strong> in mechanistic interpretability,
+    moving from the analysis of polysemantic neurons and coarse-grained components (e.g., attention
+    heads) toward the construction of fine-grained sparse feature circuits. Sparse Autoencoders (SAEs)
+    and Transcoders enable interpretable, fine-grained analysis of Transformers. By decomposing
+    complex, polysemantic neural activations into interpretable sparse features, the works reviewed
+    here successfully recover human-understandable algorithms for induction and counting, while
+    revealing the mechanisms behind hallucinations, unfaithful reasoning, and hidden goals.
+  </p>
+
+  <p>
+    Feature circuits are not merely descriptive.
+    Marks et al. <a href="https://arxiv.org/abs/2403.19647" class="citation" target="_blank" rel="noopener">[2024]</a>
+    edit their network to improve its generalization by removing spurious features.
+    Ameisen et al. <a href="https://transformer-circuits.pub/2025/attribution-graphs/methods.html" class="citation" target="_blank" rel="noopener">[2025]</a>
+    and Ge et al. <a href="https://arxiv.org/abs/2405.13868" class="citation" target="_blank" rel="noopener">[2024]</a>
+    validate their graphs through steering and ablation experiments, demonstrating that the discovered
+    circuits are causally responsible for the observed behaviors, not merely correlated.
+  </p>
+
+  <!-- ─── Limitations ──────────────────────────────────────────────── -->
+  <h2>Limitations</h2>
+
+  <p>Despite these advancements, important limitations remain:</p>
+
+  <ul>
+    <li>
+      <strong>Reconstruction error.</strong> Transcoders and SAEs are approximations of the
+      underlying model. The resulting reconstruction error may cause the loss of key information,
+      potentially biasing or omitting components of the true circuit.
+    </li>
+    <li>
+      <strong>Fixed attention scores.</strong> Some works treat Query-Key (QK) circuitry as fixed
+      scores,<a href="https://transformer-circuits.pub/2025/attribution-graphs/methods.html" class="citation" target="_blank" rel="noopener">[Ameisen et al., 2025]</a><a href="https://proceedings.neurips.cc/paper_files/paper/2024/hash/2b8f4db0464cc5b6e9d5e6bea4b9f308-Abstract-Conference.html" class="citation" target="_blank" rel="noopener">[Dunefsky et al., 2024]</a>
+      missing integral insights into model behavior—particularly how the routing of information
+      itself is computed.
+    </li>
+    <li>
+      <strong>Softmax non-linearity.</strong> Methods that trace attention
+      scores<a href="https://transformer-circuits.pub/2025/attention-qk/index.html" class="citation" target="_blank" rel="noopener">[Kamath et al., 2025]</a><a href="https://arxiv.org/abs/2405.13868" class="citation" target="_blank" rel="noopener">[Ge et al., 2024]</a><a href="https://arxiv.org/abs/2402.12201" class="citation" target="_blank" rel="noopener">[He et al., 2024]</a>
+      fail to account for the non-linear softmax operation, meaning the bilinear attribution is an
+      approximation of the true attention weight.
+    </li>
+    <li>
+      <strong>Circuit complexity and feature splitting.</strong> The resulting computational graphs
+      are often highly complex and difficult to interpret. A single concept often appears split across
+      several features; manual grouping and other simplifications are required to make the circuits
+      understandable.
+    </li>
+    <li>
+      <strong>Locality.</strong> Most works discover circuits that are local to a specific prompt by
+      linearizing the model with respect to that input. Constructing <em>global</em> circuits remains
+      highly challenging. Although Transcoders represent a step toward global circuitry by providing
+      input-invariant terms in the edges, fully generalized circuit discovery is not yet solved.
+    </li>
+    <li>
+      <strong>Scalability.</strong> This circuit discovery work is difficult to scale. Currently, only
+      <a href="https://transformer-circuits.pub/2025/attribution-graphs/methods.html" class="citation" target="_blank" rel="noopener">[Ameisen et al., 2025]</a>
+      and
+      <a href="https://transformer-circuits.pub/2025/attention-qk/index.html" class="citation" target="_blank" rel="noopener">[Kamath et al., 2025]</a>
+      perform analysis on production-scale models (Claude 3.5).
+    </li>
+    <li>
+      <strong>No unified benchmark.</strong> There is no established benchmark or evaluation protocol
+      that all works resort to for comparing the fidelity and utility of their discovery techniques,
+      making systematic progress tracking difficult.
+    </li>
+  </ul>
+
+  <!-- ─── Future Research ──────────────────────────────────────────── -->
+  <h2>Future Research</h2>
+
+  <p>
+    Future research must address several open challenges:
+  </p>
+
+  <ol>
+    <li>
+      <strong>Reduce reconstruction error</strong> in replacement models—better SAE and Transcoder
+      training objectives, architectures (e.g., end-to-end jointly trained replacements), and
+      regularization strategies.
+    </li>
+    <li>
+      <strong>Address feature splitting</strong>—develop methods that automatically group related
+      features into coherent concepts, reducing the manual effort currently required to make circuits
+      interpretable.
+    </li>
+    <li>
+      <strong>Explain attention patterns end-to-end</strong>—incorporating the softmax non-linearity
+      and full QK dynamics into circuit attribution, rather than treating scores as fixed constants or
+      using bilinear approximations.
+    </li>
+    <li>
+      <strong>Scale to frontier models</strong>—develop computationally efficient methods that can
+      produce global, input-invariant circuits for models with hundreds of billions of parameters.
+    </li>
+    <li>
+      <strong>Establish benchmarks</strong>—create standardized evaluation protocols for circuit
+      fidelity (how faithfully does the circuit reproduce the full model's behavior?) and circuit
+      utility (how actionable is the circuit for model editing, safety analysis, etc.?).
+    </li>
+  </ol>
+
+
+  <div class="section-nav">
+    <a href="./results.html">
+      <span class="nav-dir">← Previous</span>
+      <span class="nav-title">Results</span>
+    </a>
+    <a href="./references.html" class="next">
+      <span class="nav-dir">Next →</span>
+      <span class="nav-title">References</span>
+    </a>
+  </div>
+</main>
+</body>
+</html>

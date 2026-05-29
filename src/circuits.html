@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>§4 Discovering Feature Circuits — Feature Circuits in LLMs</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <script>
+    window.MathJax = {
+      tex: {
+        inlineMath: [['\\(','\\)']],
+        displayMath: [['\\[','\\]']],
+        tags: 'ams'
+      },
+      options: { skipHtmlTags: ['script','noscript','style','textarea','pre'] }
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js" async></script>
+</head>
+<body>
+<script src="../js/nav.js"></script>
+
+<main>
+  <div class="page-header">
+    <div class="section-label">Section 4</div>
+    <h1>Discovering Feature Circuits</h1>
+    <p class="lead">
+      Six landmark works that extract SAE and Transcoder features and link them into interpretable
+      circuits via analytical attribution or patching.
+    </p>
+  </div>
+
+  <p>
+    Existing works in the feature circuit discovery domain first extract interpretable features using
+    either Transcoder variants<a href="https://transformer-circuits.pub/2025/attribution-graphs/methods.html" class="citation" target="_blank" rel="noopener">[Ameisen et al., 2025]</a><a href="https://proceedings.neurips.cc/paper_files/paper/2024/hash/2b8f4db0464cc5b6e9d5e6bea4b9f308-Abstract-Conference.html" class="citation" target="_blank" rel="noopener">[Dunefsky et al., 2024]</a><a href="https://arxiv.org/abs/2405.13868" class="citation" target="_blank" rel="noopener">[Ge et al., 2024]</a>
+    or Sparse Autoencoders.<a href="https://www.lesswrong.com/posts/EGvtgB7ctifzxZg6v/attention-output-saes-improve-circuit-analysis" class="citation" target="_blank" rel="noopener">[Kissane et al., 2024]</a><a href="https://arxiv.org/abs/2405.13868" class="citation" target="_blank" rel="noopener">[Ge et al., 2024]</a><a href="https://arxiv.org/abs/2402.12201" class="citation" target="_blank" rel="noopener">[He et al., 2024]</a><a href="https://arxiv.org/abs/2403.19647" class="citation" target="_blank" rel="noopener">[Marks et al., 2024]</a>
+    To link the extracted features into circuits, the dominant methodology is to define analytical
+    feature edges (see <a href="./core-methods.html#analytical-edges">§3</a>). Only
+    <a href="https://arxiv.org/abs/2403.19647" class="citation" target="_blank" rel="noopener">[Marks et al., 2024]</a>
+    utilizes patching.
+  </p>
+
+  <!-- ─── TRANSCODER CIRCUITS ──────────────────────────────────────── -->
+  <h2>Transcoder Feature Circuits</h2>
+
+  <h3 id="dunefsky">Dunefsky et al. (2024) — Transcoders Find Interpretable LLM Feature Circuits</h3>
+  <p>
+    <a href="https://proceedings.neurips.cc/paper_files/paper/2024/hash/2b8f4db0464cc5b6e9d5e6bea4b9f308-Abstract-Conference.html" target="_blank" rel="noopener">Full paper ↗</a>
+  </p>
+
+  <p>
+    Dunefsky et al. <a href="https://proceedings.neurips.cc/paper_files/paper/2024/hash/2b8f4db0464cc5b6e9d5e6bea4b9f308-Abstract-Conference.html" class="citation" target="_blank" rel="noopener">[2024]</a>
+    analyze the effectiveness of Transcoders in circuit discovery. Their work does not rely on using
+    SAEs to interpret the attention layers. They simplify the attention module by only considering the
+    OV circuitry with fixed attention scores. Thus, information flow within the attention module is
+    analyzed, but not the information routing. The authors acknowledge this as a limitation, noting
+    that the OV circuitry itself is highly informative.
+  </p>
+
+  <p>
+    Two types of feature interactions are considered: direct interaction (residual stream) and
+    OV-mediated interaction. Their formulation of OV attribution is token-centric—it identifies which
+    source tokens contribute most to a target feature through an attention head:
+  </p>
+
+  <div class="eq-block">
+    \[
+      \text{Attr}_{OV}(x_{\text{pre}}^{(i)} \to b^{(j)}) =
+        \text{AttnScore}_{j,i} \cdot (W_{\text{enc}}^b\, W_{OV}\, x_{\text{pre}}^{(i)})
+    \]
+  </div>
+
+  <p>
+    The <strong>subgraph discovery process</strong> begins with a target Transcoder feature \(b^{(j)}\).
+    Earlier Transcoder features \(a^{(j)}\) that have high direct attribution to \(b^{(j)}\) are
+    identified, and the process is recursed for those features. If an attention head shows high
+    attribution, it is included in the circuit, and the search is recursed on the top-attributing
+    token identified via the above equation. To do this, the downstream feature is passed back through
+    the OV circuit to generate a new search vector at the source token:
+  </p>
+
+  <div class="eq-block">
+    \[
+      f_{\text{new}}^{(i)} = \text{AttnScore}_{j,i} \cdot (W_{OV}^T\, W_{\text{enc}}^b)
+    \]
+  </div>
+
+  <p>
+    This resulting vector is treated as a new search objective, and earlier features or attention heads
+    that contributed to it are identified. The process is recursed again for those features and
+    attention heads. Individual paths are then merged to form a single unified circuit.
+  </p>
+
+  <figure>
+    <img src="../assets/transcoder_methadology.png" alt="Transcoder circuit-finding algorithm visualization">
+    <figcaption>
+      A visualization of the recursive circuit-finding algorithm from
+      <a href="./references.html#ref-dunefsky2024transcoders">[Dunefsky et al., 2024]</a>.
+      Starting from a target feature, the algorithm iterates backwards through direct and
+      OV-mediated edges to assemble the full computational subgraph.
+    </figcaption>
+  </figure>
+
+  <!-- ─── AMEISEN ───────────────────────────────────────────────────── -->
+  <h3 id="ameisen">Ameisen et al. (2025) — Circuit Tracing</h3>
+  <p>
+    <a href="https://transformer-circuits.pub/2025/attribution-graphs/methods.html" target="_blank" rel="noopener">Full paper ↗</a>
+  </p>
+
+  <p>
+    Ameisen et al. <a href="https://transformer-circuits.pub/2025/attribution-graphs/methods.html" class="citation" target="_blank" rel="noopener">[2025]</a>
+    replace the MLP layers with crosscoders (see <a href="./core-methods.html#crosscoders">§3</a>)
+    to construct an interpretable replacement model. Similar to
+    <a href="#dunefsky">[Dunefsky et al., 2024]</a>, a forward pass is performed to cache the active
+    features and attention patterns, and only the OV circuit is analyzed while QK scores are treated
+    as fixed.
+  </p>
+
+  <p>
+    By freezing the attention patterns and normalization denominators (effectively applying
+    stop-gradients to all non-linearities), the replacement model is <strong>linearized</strong> with
+    respect to the input. The active features are then linked using a method analogous to
+    <a href="#dunefsky">[Dunefsky et al., 2024]</a>, adapted to the crosscoder case. A feature in a
+    crosscoder lives in (writes to) many layers simultaneously. The attribution from feature \(a\) (at
+    token \(i\)) to feature \(b\) (at token \(j\)) is given by:
+  </p>
+
+  <div class="eq-block">
+    \[
+      \text{Attr}(a^{(i)} \to b^{(j)}) =
+        \text{activation}_{a,i}
+        \cdot \sum_{\ell_a \le \ell < \ell_b}
+          \left(
+            (W_{\text{dec}}^{a,\ell})^T\,
+            J_{i,\ell \to j,\ell_b}^{\nabla}\,
+            W_{\text{enc}}^{b}
+          \right)
+    \]
+  </div>
+
+  <p>
+    Summation runs over all layers \(\ell\) that feature \(a\) writes to (up to \(\ell_b\)).
+    \(J_{i,\ell \to j,\ell_b}^{\nabla}\) is the Jacobian of the frozen residual stream, representing
+    the linear transformation the feature vector undergoes as it propagates from layer \(\ell\) to
+    layer \(\ell_b\). Since the frozen model is linear, this Jacobian equals the gradient of the
+    target residual stream with respect to the source residual stream—enabling efficient computation
+    via backpropagation.
+  </p>
+
+  <p>
+    The backward recursive circuit-forming procedure is largely similar to
+    <a href="#dunefsky">[Dunefsky et al., 2024]</a>: start at an end feature to explain, identify the
+    highest contributors, and recurse.
+  </p>
+
+  <!-- ─── KAMATH ─────────────────────────────────────────────────────── -->
+  <h3 id="kamath">Kamath et al. (2025) — Tracing Attention Computation</h3>
+  <p>
+    <a href="https://transformer-circuits.pub/2025/attention-qk/index.html" target="_blank" rel="noopener">Full paper ↗</a>
+  </p>
+
+  <p>
+    Ameisen et al. <a href="https://transformer-circuits.pub/2025/attribution-graphs/methods.html" class="citation" target="_blank" rel="noopener">[2025]</a>
+    note that the inability to explain attention patterns is a significant limitation, as these
+    patterns are often the crux of model behavior. In their successor work,
+    Kamath et al. <a href="https://transformer-circuits.pub/2025/attention-qk/index.html" class="citation" target="_blank" rel="noopener">[2025]</a>
+    address this by extending the method to explicitly trace attention computation.
+  </p>
+
+  <p>
+    The aggregated attribution in the crosscoder equation (above) makes it difficult to isolate the
+    dominant attention head for a given feature-to-feature attribution, preventing us from tracing the
+    routing logic. This becomes severe for features in distant layers, as the number of attention paths
+    grows exponentially with depth.
+  </p>
+
+  <p>
+    The authors experimented with placing SAEs on attention outputs as checkpoints, but this resulted
+    in high reconstruction errors and circuits dominated by error nodes. Their final approach places
+    SAEs on the <strong>residual stream of every layer</strong>, so edges are strictly layer-wise.
+    To then analyze the contribution of head \(h\) to an edge \((a \to b)\):
+  </p>
+
+  <div class="eq-block">
+    \[
+      \text{Contrib}_h(a \to b) =
+        \left( W_{\text{enc}}^b\, W_{OV}^h\, W_{\text{dec}}^a \right)
+        \cdot \text{AttnScore}_h
+        \cdot \text{activation}_a
+        \cdot \text{activation}_b
+    \]
+  </div>
+
+  <p>
+    The total attribution for an edge \((a \to b)\) sums this term over all attention heads, plus
+    contributions from the MLP and residual stream. In practice, the authors use
+    <strong>Weakly Causal Cross Coders (WCCs)</strong>—similar to SAEs but reading from layer \(L\)
+    and reconstructing residual streams at layers \(L, L+1, \dots, N\)—to capture linear propagation
+    across layers. Once the dominant attention head for an edge is identified, the bilinear
+    QK decomposition from
+    <a href="./core-methods.html#analytical-edges">§3</a>
+    is used to explain the attention pattern itself (extended to account for RoPE, LayerNorms, and
+    biases). Circuit construction follows the same backward iterative process as
+    <a href="#dunefsky">[Dunefsky et al., 2024]</a>.
+  </p>
+
+  <!-- ─── GE ─────────────────────────────────────────────────────────── -->
+  <h2>Transcoders &amp; SAEs — Ge et al. (2024)</h2>
+  <p>
+    <a href="https://arxiv.org/abs/2405.13868" target="_blank" rel="noopener">Full paper ↗</a>
+  </p>
+
+  <p>
+    Ge et al. <a href="https://arxiv.org/abs/2405.13868" class="citation" target="_blank" rel="noopener">[2024]</a>
+    obtain a linear computation graph of active SAE and Transcoder features resulting from an input,
+    then prunes this graph to isolate the relevant circuit for a target output using a gradient-based
+    method called <strong>Hierarchical Attribution</strong>.
+  </p>
+
+  <p>Three types of feature interactions are analyzed:</p>
+  <ol>
+    <li><strong>Type 1:</strong> Upstream feature \(a\) → Transcoder feature \(b\) (direct residual-stream contribution)</li>
+    <li><strong>Type 2:</strong> Upstream feature \(a^{(i)}\) → Attention Output (OV) feature \(b^{(j)}\)</li>
+    <li><strong>Type 3:</strong> Feature–feature resonance contributing to an attention score (QK circuit)</li>
+  </ol>
+
+  <p>
+    Circuit discovery starts with a forward pass where the active SAE/Transcoder features and QK
+    scores are identified. Active features are linked using Type 1 and Type 2 edges, forming a graph
+    that is then pruned with respect to a target output logit.
+  </p>
+
+  <p>
+    Pruning is attribution-based: an upstream node's <em>gradient</em> is computed as the sum of
+    gradients back-propagated from its non-pruned successors. Its attribution is
+    \(\text{gradient} \times \text{activation}\). If a node's attribution falls below a threshold, it
+    is pruned. The graph is traversed breadth-first from the output, propagating pruning upstream.
+  </p>
+
+  <p>
+    Important attention scores are subsequently analyzed using Type 3 (QK attribution). Once important
+    feature pairs for an interesting attention score are identified, those features are attributed
+    through the upstream OV+Transcoder circuits (Type 2, then Type 1), iterating to obtain the full
+    computation graph of the attention mechanism.
+  </p>
+
+  <!-- ─── SAE CIRCUITS ─────────────────────────────────────────────── -->
+  <h2>SAE Feature Circuits</h2>
+
+  <h3 id="he">He et al. (2024) — Dictionary Learning for Circuit Discovery</h3>
+  <p>
+    <a href="https://arxiv.org/abs/2402.12201" target="_blank" rel="noopener">Full paper ↗</a>
+  </p>
+
+  <p>
+    He et al. <a href="https://arxiv.org/abs/2402.12201" class="citation" target="_blank" rel="noopener">[2024]</a>
+    place SAEs on Embeddings, Attention outputs, and MLP outputs, and define three types of feature
+    interactions:
+  </p>
+  <ol>
+    <li>Upstream feature → Attention output feature (OV Circuit)</li>
+    <li>Feature–feature resonance for an attention score (QK Circuit)</li>
+    <li>Upstream feature → MLP output feature</li>
+  </ol>
+
+  <p>
+    Because Transcoders are not used here, the MLP layer remains a non-linear operation. To resolve
+    this, the authors introduce <strong>Approximate Direct Contribution (ADC)</strong>, which
+    linearizes the MLP for a specific input by freezing the activation states of ReLU (binary) and
+    GeLU (slope):
+  </p>
+
+  <div class="eq-block">
+    \[
+      \text{ADC}(a \to b) =
+        W_{\text{enc}}^b\, W_{\text{out}}
+        \left(
+          (W_{\text{in}}\, W_{\text{dec}}^a \cdot a)
+          \odot \sigma'(W_{\text{in}}\, x_{\text{total}})
+        \right)
+    \]
+  </div>
+
+  <p>
+    where \(W_{\text{in}}\) and \(W_{\text{out}}\) are the MLP's internal weights and \(\sigma'\)
+    represents the frozen activation states computed on the total input \(x_{\text{total}}\).
+  </p>
+
+  <p>
+    Circuit construction from a target feature is conducted top-down: using ADC or OV-circuitry,
+    iterating over all attention heads, tokens, and active features. The top attributing upstream
+    features are identified and the process is recursed. Crucially, if a top feature is mediated
+    through an attention head, the feature pair responsible for routing the information flow (the
+    attention score) is identified using the QK bilinear decomposition. The discovery process is also
+    recursed on these "routing" features to understand the cause of the attention pattern itself.
+  </p>
+
+  <figure>
+    <img src="../assets/adc2.png" alt="ADC circuit example" style="max-width:600px;">
+    <figcaption>
+      Example of a circuit discovered via ADC, showing how upstream features propagate through
+      linearized MLP layers to produce downstream feature activations.
+    </figcaption>
+  </figure>
+
+  <h3 id="marks">Marks et al. (2024) — Sparse Feature Circuits</h3>
+  <p>
+    <a href="https://arxiv.org/abs/2403.19647" target="_blank" rel="noopener">Full paper ↗</a>
+  </p>
+
+  <p>
+    Marks et al. <a href="https://arxiv.org/abs/2403.19647" class="citation" target="_blank" rel="noopener">[2024]</a>
+    place SAEs on attention and MLP outputs, as well as residual streams. Rather than relying on
+    analytical edges, they use <strong>patching</strong> to filter nodes and edges. The nodes consist
+    of the active SAE features for the given inputs.
+  </p>
+
+  <p>
+    The method performs <strong>attribution patching</strong> on these features to isolate those
+    relevant to the computation of the target metric \(m\). Subsequently,
+    <strong>edge patching</strong> is performed to quantify and filter the edges connecting the
+    relevant features. This results in a sparse, interpretable subgraph—the feature circuit for the
+    behavior of interest. Notably, this is the only surveyed method that relies on patching rather
+    than closed-form analytical edges.
+  </p>
+
+  <figure>
+    <img src="../assets/sae-overview.png" alt="Sparse Feature Circuits overview">
+    <figcaption>
+      Overview of the Sparse Feature Circuits algorithm from
+      <a href="./references.html#ref-marks2024sparse">[Marks et al., 2024]</a>:
+      SAE features at each layer form the nodes; attribution patching prunes irrelevant nodes; edge
+      patching quantifies the remaining connections.
+    </figcaption>
+  </figure>
+
+  <div class="section-nav">
+    <a href="./core-methods.html">
+      <span class="nav-dir">← Previous</span>
+      <span class="nav-title">Core Methods</span>
+    </a>
+    <a href="./results.html" class="next">
+      <span class="nav-dir">Next →</span>
+      <span class="nav-title">Results</span>
+    </a>
+  </div>
+</main>
+</body>
+</html>

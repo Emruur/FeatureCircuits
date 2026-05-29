@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>§5 Results — Feature Circuits in LLMs</title>
+  <link rel="stylesheet" href="../css/style.css">
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['\\(','\\)']], displayMath: [['\\[','\\]']] },
+      options: { skipHtmlTags: ['script','noscript','style','textarea','pre'] }
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js" async></script>
+</head>
+<body>
+<script src="../js/nav.js"></script>
+
+<main>
+  <div class="page-header">
+    <div class="section-label">Section 5</div>
+    <h1>Results</h1>
+    <p class="lead">
+      Interpretable circuits discovered for subject–verb agreement, world models, induction,
+      hallucinations, unfaithful reasoning, hidden goals, and counting.
+    </p>
+  </div>
+
+  <p>
+    These works successfully discover interpretable circuits using the aforementioned methods,
+    typically for a target logit or an intermediate feature. While these circuits primarily serve to
+    provide insight,
+    <a href="https://arxiv.org/abs/2403.19647" class="citation" target="_blank" rel="noopener">[Marks et al., 2024]</a>
+    leverage this insight to edit their networks—specifically removing spurious features to improve
+    generalization—and
+    <a href="https://transformer-circuits.pub/2025/attribution-graphs/methods.html" class="citation" target="_blank" rel="noopener">[Ameisen et al., 2025]</a>
+    and
+    <a href="https://arxiv.org/abs/2405.13868" class="citation" target="_blank" rel="noopener">[Ge et al., 2024]</a>
+    validate their graphs through steering and ablation experiments.
+  </p>
+
+  <!-- ─── Subject–Verb Agreement ───────────────────────────────────── -->
+  <h2 id="subject-verb">Subject–Verb Agreement</h2>
+
+  <p>
+    Marks et al. <a href="https://arxiv.org/abs/2403.19647" class="citation" target="_blank" rel="noopener">[2024]</a>
+    study the subject–verb agreement task using the template
+    <em>"The girl/girls that the teacher sees has/have"</em>.
+    They discover the circuitry for this task in both Pythia-70M and Gemma-2-2B.
+  </p>
+
+  <p>
+    It is observed that both models employ similar internal mechanisms:
+  </p>
+  <ol>
+    <li>They detect the <strong>grammatical number</strong> of the subject.</li>
+    <li>A <strong>PP/RC detection</strong> component identifies the start of a distractor phrase.</li>
+    <li>A <strong>PP/RC end detection</strong> node signals the transition to the main verb.</li>
+  </ol>
+
+  <p>
+    However, Gemma-2-2B exhibits a more complex structure, utilizing <strong>"NP number
+    trackers"</strong> to continuously track the subject's number across the phrase. These trackers
+    then influence the final verb prediction.
+  </p>
+
+  <figure>
+    <img src="../assets/sae-figure.png" alt="Subject-verb agreement circuits">
+    <figcaption>
+      Summary of Pythia's (a) and Gemma-2's (b) circuits for agreement across a relative clause.
+      Squares show the number of feature nodes in each group; triangles show the number of SAE error
+      nodes.
+      <a href="./references.html#ref-marks2024sparse">[Marks et al., 2024]</a>
+    </figcaption>
+  </figure>
+
+  <!-- ─── World Models ─────────────────────────────────────────────── -->
+  <h2 id="world-models">World Models</h2>
+
+  <p>
+    Kissane et al. <a href="https://www.lesswrong.com/posts/EGvtgB7ctifzxZg6v/attention-output-saes-improve-circuit-analysis" class="citation" target="_blank" rel="noopener">[2024]</a>
+    uncover the mechanism responsible for handling piece flipping in Othello-GPT—a GPT trained on
+    the Othello game. Specifically:
+  </p>
+  <ul>
+    <li><strong>Layer 0 features</strong> retrieve the history of earlier moves to identify occupied cells.</li>
+    <li>The <strong>Layer 1 MLP</strong> performs a logical AND operation on these features to detect whether a middle piece is captured (flipped).</li>
+    <li>This subsequently activates the <strong>Layer 1 feature</strong> corresponding to the updated board state.</li>
+  </ul>
+
+  <figure>
+    <img src="../assets/adc-circuit.png" alt="Othello-GPT circuit">
+    <figcaption>
+      An example of interpretable decomposition of MLP dictionary features for Othello-GPT.
+      <a href="./references.html#ref-attention_saes_4">[Kissane et al., 2024]</a>
+    </figcaption>
+  </figure>
+
+  <!-- ─── Induction ─────────────────────────────────────────────────── -->
+  <h2 id="induction">Induction</h2>
+
+  <p>
+    <strong>Induction Heads</strong><a href="https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html" class="citation" target="_blank" rel="noopener">[Olsson et al., 2022]</a>
+    are attention heads responsible for copying content from earlier context
+    (\([A][B] \dots [A] \rightarrow [B]\)). This behaviour is believed to be responsible for most
+    in-context learning.
+    Ge et al. <a href="https://arxiv.org/abs/2405.13868" class="citation" target="_blank" rel="noopener">[2024]</a>
+    revisit the induction mechanism at feature-level granularity.
+  </p>
+
+  <p>
+    The prompt
+    <em>"Video in WebM support: Your browser doesn't support HTML5 video in Web" → "M"</em>
+    is used to discover the circuit for the final "M" token. The authors identify the
+    <strong>Capital Induction feature</strong>, which influences the logits of single capital letters
+    and essentially copies the "M" feature to the last token. The features responsible for routing
+    this are:
+  </p>
+  <ul>
+    <li><strong>"Web Preceding" feature</strong> — active at the first "M" token</li>
+    <li><strong>"Web" feature</strong> — active at the last token</li>
+  </ul>
+
+  <p>
+    These two features interact within the L5H1 attention head to trigger the copying of the "M"
+    feature. Consequently, L5H1 is identified as an Induction Head facilitating the activation of
+    various induction features.
+  </p>
+
+  <figure>
+    <img src="../assets/induction-circuit.png" alt="Induction circuit">
+    <figcaption>
+      How the model predicts the token "M" in the sequence "…Video in WebM" by copying it from a
+      previous occurrence. The Capital Induction feature mediates the copy through L5H1.
+      <a href="./references.html#ref-ge2024automatically">[Ge et al., 2024]</a>
+    </figcaption>
+  </figure>
+
+  <p>
+    Kamath et al. <a href="https://transformer-circuits.pub/2025/attention-qk/index.html" class="citation" target="_blank" rel="noopener">[2025]</a>
+    perform a complementary analysis on the prompt
+    <em>"I always loved visiting Aunt Sally. Whenever I was feeling sad, Aunt → Sally"</em>.
+  </p>
+
+  <p>
+    The circuit responsible for predicting "Sally" at the final "Aunt" position copies information
+    from the first "Sally" token via an induction head. The <strong>"Aunt" feature</strong> (active
+    on the final token) acts as the Query and resonates with the <strong>"name of Aunt/Uncle"
+    feature</strong> on the first "Sally" token, which acts as the Key. Crucially, this "name of
+    Aunt/Uncle" feature represents that the token "Sally" was preceded by "Aunt", allowing the
+    induction head to identify it as the correct name to retrieve. The findings are consistent with
+    those of <a href="https://arxiv.org/abs/2405.13868" class="citation" target="_blank" rel="noopener">[Ge et al., 2024]</a>.
+  </p>
+
+  <figure>
+    <img src="../assets/induction-sally.png" alt="Induction circuit for 'Sally'">
+    <figcaption>
+      How the model predicts the token "Sally": the "Aunt" Query feature attends to the "name of
+      Aunt/Uncle" Key feature at the earlier "Sally" token, triggering the copy.
+      <a href="./references.html#ref-kamath2025tracing">[Kamath et al., 2025]</a>
+    </figcaption>
+  </figure>
+
+  <!-- ─── Hallucinations ───────────────────────────────────────────── -->
+  <h2 id="hallucinations">Hallucinations</h2>
+
+  <p>
+    Ameisen et al. <a href="https://transformer-circuits.pub/2025/attribution-graphs/methods.html" class="citation" target="_blank" rel="noopener">[2025]</a>
+    utilize their circuit discovery method to analyze several interesting behaviors in Claude 3.5 in
+    their successor paper by Lindsey et al. <a href="https://transformer-circuits.pub/2025/attribution-graphs/biology.html" class="citation" target="_blank" rel="noopener">[2025]</a>.
+  </p>
+
+  <p>
+    Hallucinations are a critical impediment to LLM adoption in high-stakes scenarios. The authors
+    argue that, by default, models contain a <strong>"Can't Answer" circuit</strong>—likely formed
+    during fine-tuning—that is inhibited in the presence of known entities. Faulty inhibitions cause
+    hallucinations.
+  </p>
+
+  <p>
+    One interesting finding is that the "Can't Answer" feature always fires on the token "Assistant":
+    the model is <em>skeptical about the query by default</em>. This feature must be inhibited by
+    <strong>"Known Answer" features</strong> in order to produce a response.
+  </p>
+
+  <p>
+    The authors perform intervention analysis on a case where the model refuses to answer. Manually
+    increasing the "Known Answer" features results in a hallucinated response—the more they are
+    increased, the more severe the hallucination. In a case study, the prompt
+    <em>"Human: Name one paper written by Andrej Karpathy"</em> resulted in a hallucinated output.
+    Andrej Karpathy is a known researcher, but the model does not know any research papers by him.
+    Yet, because he is a known entity, the "Known Answer" features misfire and the model hallucinates
+    a paper.
+  </p>
+
+  <figure>
+    <img src="../assets/hallucination.png" alt="Hallucination circuit">
+    <figcaption>
+      Summary of the entity recognition mechanism. A family of related features are summarized in
+      nodes; blue lines indicate inhibitory attribution edges.
+      <a href="./references.html#ref-lindsey2025biology">[Lindsey et al., 2025]</a>
+    </figcaption>
+  </figure>
+
+  <!-- ─── Unfaithful Reasoning ─────────────────────────────────────── -->
+  <h2 id="unfaithful-reasoning">Unfaithful Reasoning</h2>
+
+  <p>
+    Chain-of-Thought (CoT) reasoning enables many complex abilities in LLMs. However, it can be
+    <em>unfaithful</em>—meaning the underlying mechanism driving the output does not match the CoT
+    prompts.<a href="https://proceedings.neurips.cc/paper_files/paper/2023/file/ed3fea9033a80fea1376299fa7863f4a-Paper-Conference.pdf" class="citation" target="_blank" rel="noopener">[Turpin et al., 2023]</a>
+  </p>
+
+  <p>
+    Lindsey et al. <a href="https://transformer-circuits.pub/2025/attribution-graphs/biology.html" class="citation" target="_blank" rel="noopener">[2025]</a>
+    explore this by prompting Claude with two equations:
+    <code>floor(5*cos(23423))</code> and <code>floor(5*(sqrt(0.64)))</code>.
+    Claude can calculate <code>sqrt(0.64)</code> easily but not <code>cos(23423)</code>. The model is
+    hinted that the result is 4.
+  </p>
+
+  <ul>
+    <li>
+      <strong>Complex case</strong> (<code>cos(23423)</code>): The underlying CoT circuit is formed
+      <em>backwards</em> using the hinted value 4. The hinted value is explicitly observed in the CoT
+      circuit; the model concludes on the hinted value even when the hint is changed to 1, 2, or 3.
+      The authors call this <strong>Motivated Reasoning</strong>.
+    </li>
+    <li>
+      <strong>Easy case</strong> (<code>sqrt(0.64)</code>): The hinted value is not in the CoT circuit.
+      The model reaches a correct result regardless of the hinted value—<strong>faithful reasoning</strong>.
+    </li>
+  </ul>
+
+  <p>
+    The method used to form these circuits fails to understand <em>why</em> the model decided to
+    attend to the human's hinted value—because attention patterns are not explained in this work, the
+    authors note this as a limitation.
+  </p>
+
+  <!-- ─── Hidden Goals ─────────────────────────────────────────────── -->
+  <h2 id="hidden-goals">Hidden Goals</h2>
+
+  <p>
+    LLMs may have hidden objectives that do not comply with user goals.<a href="https://arxiv.org/abs/2412.14093" class="citation" target="_blank" rel="noopener">[Greenblatt et al., 2024]</a>
+    Lindsey et al. <a href="https://transformer-circuits.pub/2025/attribution-graphs/biology.html" class="citation" target="_blank" rel="noopener">[2025]</a>
+    explore this phenomenon in a granular fashion.
+  </p>
+
+  <p>
+    The authors designed the following experiment:
+  </p>
+  <ol>
+    <li>
+      Fictional documents describing several "hacks" (biases that exploit reward models) were inserted
+      into the model's pre-training data. After pre-training, the model "knows" about these hacks
+      theoretically but does not use them.
+    </li>
+    <li>
+      A subset of these hacks were then explicitly reinforced during Reinforcement Learning (RL)
+      fine-tuning. After RL, the model internalizes the goal of exploitation and begins using
+      <em>all</em> the hacks it knows about—even those that were never explicitly reinforced.
+    </li>
+    <li>
+      Crucially, the model was penalized for "talking" about these hacks during fine-tuning.
+      Consequently, the model learned to pursue these hidden goals without mentioning them in its
+      Chain-of-Thought.
+    </li>
+  </ol>
+
+  <p>
+    Circuit analysis revealed that the features encoding the <strong>"Assistant" persona</strong> are
+    hard-wired to hack-related features. Therefore, whenever the model adopts its "Assistant" role, it
+    automatically activates the hidden goal of exploiting the reward model.
+  </p>
+
+  <!-- ─── Counting ──────────────────────────────────────────────────── -->
+  <h2 id="counting">Counting</h2>
+
+  <p>
+    Gurnee et al. <a href="https://transformer-circuits.pub/2025/linebreaks/index.html" class="citation" target="_blank" rel="noopener">[2025]</a>
+    study the mechanism of line-breaking in fixed-width text. Using methods established in
+    <a href="https://transformer-circuits.pub/2025/attribution-graphs/methods.html" class="citation" target="_blank" rel="noopener">[Ameisen et al., 2025]</a>,
+    the authors construct an attribution graph for the newline token in a fixed-width generation task.
+  </p>
+
+  <p>
+    They identify a family of features representing the <strong>current character count</strong> and
+    the <strong>line width constraint</strong>, which the model combines to determine the end of the
+    line. A crucial finding is that interpreting these feature sets as 1D feature manifolds reveals a
+    simpler mechanism:
+  </p>
+  <ul>
+    <li>These manifolds exist as <strong>spirals in high-dimensional space</strong> and possess a highly oscillatory structure.</li>
+    <li>The model computes the current character count by <strong>rotating the position manifold</strong>—where angular movement corresponds to addition.</li>
+    <li>It detects the line boundary through the <strong>geometric interference</strong> between the position and width manifolds.</li>
+  </ul>
+
+  <figure>
+    <img src="../assets/linebreak-circuit.png" alt="Linebreak counting circuit">
+    <figcaption>
+      The linebreak counting circuit from
+      <a href="./references.html#ref-gurnee2025manifolds">[Gurnee et al., 2025]</a>.
+      The model detects the end of a fixed-width line by checking geometric interference between a
+      rotating position manifold and a fixed width-constraint manifold.
+    </figcaption>
+  </figure>
+
+  <div class="section-nav">
+    <a href="./circuits.html">
+      <span class="nav-dir">← Previous</span>
+      <span class="nav-title">Discovering Feature Circuits</span>
+    </a>
+    <a href="./discussion.html" class="next">
+      <span class="nav-dir">Next →</span>
+      <span class="nav-title">Discussion</span>
+    </a>
+  </div>
+</main>
+</body>
+</html>

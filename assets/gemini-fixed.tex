@@ -1,0 +1,310 @@
+%%%%% DO NOT CHANGE ANYTHING STARTING HERE %%%%%%%%%
+
+\documentclass[12pt]{article}
+
+% include some packages
+\usepackage[left=1.7cm,right=1.7cm,top=2cm,bottom=3cm]{geometry}
+
+%%%%% DO NOT CHANGE ANYTHING ABOVE %%%%%%%%%
+
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage[numbers]{natbib} % Added [numbers] to ensure \citet renders as "Author [1]"
+\usepackage{subcaption}
+
+\frenchspacing
+\usetikzlibrary{positioning,shapes,shadows,arrows,calc,mindmap}
+
+
+\title{Feature Circuits in LLMs}
+\date{Seminar Trustworthy Artificial Intelligence}
+\author{Emre Uğur \and Neeil Nandal}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This paper surveys state-of-the-art mechanistic interpretability research focused on discovering insightful circuitry within Large Language Models (LLMs).
+Traditionally, such work relied on neurons as the fundamental units of analysis; however, neurons are often polysemantic and difficult to interpret. To address this, recent research leverages Transcoders and Sparse Autoencoders (SAEs) to decompose activations into interpretable features.
+These features are then connected using analytical attribution methods or activation patching to recover interpretable circuits—computational subgraphs responsible for specific LLM behaviors. These circuits explain mechanisms for induction and counting, while uncovering the causes of hallucinations, unfaithful reasoning, and hidden goals.
+\end{abstract}
+
+
+\section{Introduction}
+
+The capabilities of Large Language Models (LLMs) and their widespread use are increasing. However, our understanding of these systems remains fairly limited. The intelligence and capabilities within these systems appear to emerge from their massive scale (billions or trillions of parameters), and it has been established that their functioning mechanism extends beyond solely modeling language. As a result of their massive size, these models learn an underlying world model upon which the text is based and can run internal simulations \cite{janus2022simulators}. They possess complex circuitry to conduct reasoning and mathematics \cite{ivanitskiy2023structured}.
+
+Understanding the internal mechanism is crucial for the safety and alignment of these systems as they progressively get integrated into critical infrastructure. One popular case study \cite{lynch2025agentic} demonstrates that all flagship models (including those from Anthropic, OpenAI, Google, Meta, and others) resorted to blackmailing critical employees when suspecting shutdown. Therefore, aligning the intentions of these systems with human values is an absolute necessity. Mechanistic Interpretability is a sub-field of broader interpretability research that aims to explain the internal mechanisms of these models in a granular fashion, by explicitly specifying the neural network's internal computation. Exploring internal circuits is a popular method to reverse engineer the models. Circuits are interpretable subcomputations responsible for certain model behaviours.
+
+Circuit discovery has predominantly relied on manually dissecting and inspecting the models. \citet{olsson2022context} located attention heads responsible for in-context learning by suppressing specific heads and observing the output. \citet{meng2022locating} located and edited factual information stored in GPT by altering component activations to understand their causal contributions—a technique referred to as activation patching. While these methods can isolate components active in the generation of an output, they do not provide edge relations between them. \citet{goldowsky2023localizing} utilized path patching (also referred to as edge patching) to identify the edges between components.
+
+The mentioned methods of analysis are based on manual human intervention and require intuition based hypothesis to verify the mechanisms. This reliance on human intuition and manual experimentation limits the scalability of these methods. \citet{conmy2023automated} automated the circuit discovery process by applying edge patching recursively from the output node back to the inputs to identify the computational subgraph responsible for a specific behavior. However, since patching each edge requires a separate forward pass, this method is computationally expensive. \citet{syed2023attribution} formalized Attribution Patching, originally proposed by \citet{nanda2023attribution}. This method approximates the effect of patching edges using a first-order Taylor expansion. By computing the gradients of the task-specific metric with respect to the activations (obtained via a backward pass), the method approximates the causal contributions of edges without requiring a separate forward pass for each edge. This makes patching applicable to industrial-scale models.
+
+A crucial limitation of the mentioned works is the identified components (often neurons) are not interpretable themselves. While we can identify a neuron's contribution to an output, this does not mean that is the neuron's sole function. Neurons are often shown to fire for many unrelated input features. These are known as polysemantic neurons, which are explained in Section \ref{poly}. Sparse Autoencoders (SAEs) and Transcoders were developed to obtain interpretable causal units of analysis in LLMs, known as features, because neurons are non-interpretable units. This survey paper focuses on circuit discovery methods that use these interpretable features as their causal units.
+
+
+\section{Background Information}
+\subsection{Features}
+
+Features are representational primitives in neural networks. An example from the image recognition domain is a feature that activates in the presence of a cat. In the language domain, a feature may activate in the presence of a specific entity, such as the Golden Gate Bridge, across all languages \cite{templeton2024scaling}.
+
+\subsection{Polysemanticity \& Superposition}
+\label{poly}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.85\textwidth]{superpos_2d.png}
+    \caption{Experiment visualization from \cite{elhage2022superposition} demonstrating the emergence of superposition with increased sparsity in a simple 2d example}
+    \label{fig:suppos_2}
+\end{figure}
+
+We would have liked for these features to be certain neurons such as a neuron that fires on a celebrity name. Which is often the case in the visual domain. However large language models demonstrate a different behaviour where multiple unrelated features are crammed into a single neuron. For example a neuron fires in the presence of a celebrity name but also a certain food. \citet{elhage2022superposition} demonstrates the creation of these polysemantic neurons with a phenomenon named superposition using a toy model. They demonstrate that the key factors behind superposition are the sparsity of the input features and the relu activations. The toy model takes a high-dimensional input vector $x \in \mathbb{R}^n$, projects it into a low-dimensional representation $h \in \mathbb{R}^m$ using $W \in \mathbb{R}^{m \times n}$, and then recovers it using $W^T$. The sparsity of the input features is varied from dense to sparse, and the encoder matrix $W$ is visualized.
+
+The 2-dimensional case in Figure \ref{fig:suppos_2} provides a cleaner visualization. Here, the hidden state has two dimensions ($m=2$) while the input has five features ($n=5$). Thus, $W$ is a $2 \times 5$ matrix. We can visualize the five 2-dimensional vectors that compose the signals in the hidden state. In the dense input case (leftmost), two vectors correspond to the two most important input features, while the others are mapped to zero. These two features were the most important (i.e., they caused the most loss when omitted); thus, the network prioritized representing them while discarding the remaining features, behaving essentially like PCA. Note that the discarded features have no connection to the hidden dimension.
+
+Although these orthogonal directions are not aligned with the neuron axes, we can interpret the signal by applying a rotation that aligns these directions with the neurons. This yields an interpretable neuron that fires only in the presence of a specific input feature. However, with 90\% sparsity (meaning a feature is present only 10\% of the time), we see that all five input features are represented in the 2-dimensional hidden state. These features now interfere with each other as they are no longer orthogonal, meaning the presence of one will inherently trigger others. In this case, interpreting the signal is not trivial, as neurons will fire for multiple features. Consequently, the inner workings of the model are not understandable simply by reading the hidden state signal. These types of networks with emergent superposition are named \textit{tangled networks} and are said to be \textit{noisily simulating} larger disentangled networks. Without the ReLU activation, superposition is not observed regardless of input sparsity. With ReLU, the model gains the capability to filter out negative signals (interference), allowing superposition to emerge. Therefore, input sparsity and non-linear activations are the primary drivers behind superposition.
+
+
+\section{Core Methods}
+\subsection{Sparse Auto Encoders}
+
+Polysemantic neurons pose a significant challenge to interpretability research because neurons themselves are not interpretable causal units. We are interested in the monosemantic features that compose these polysemantic signals. However, it is not possible to naively decompose these signals, as the features are highly tangled. Sparse Autoencoders (SAEs) were introduced to disentangle these polysemantic signals \cite{cunningham2024sparse}. SAEs do not require modifying the original models; rather, they process the signal and decompose it into human-interpretable features (Figure \ref{fig:sae}). SAEs encode the input signal into a higher-dimensional hidden state using an encoder matrix $W_{enc}$. They then reconstruct the input from this hidden state using a decoder matrix $W_{dec}$. The autoencoder is trained to minimize the reconstruction error, adding an $L_1$ penalty to enforce sparsity in the hidden state, ensuring that the hidden representations remain interpretable.
+
+\subsection{Transcoders}
+
+\begin{figure}[htbp]
+    \centering
+    % --- First Subfigure ---
+    \begin{subfigure}[b]{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{transcoder.png}
+        \caption{Transcoder}
+        \label{fig:transcoder1}
+    \end{subfigure}
+    \hfill % Pushes the next one to the right
+    % --- Second Subfigure ---
+    \begin{subfigure}[b]{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{crosscoder.png}
+        \caption{Crosscoder}
+        \label{fig:transcoder2}
+    \end{subfigure}
+    \hfill % Pushes the next one to the right
+    % --- Third Subfigure ---
+    \begin{subfigure}[b]{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{SAE.png}
+        \caption{SAE}
+        \label{fig:sae}
+    \end{subfigure}
+    
+    \caption{Model visualizations: (a) Transcoder (b) Crosscoder (c) SAE.}
+    \label{fig:three_models}
+\end{figure}
+
+Transcoders (Figure \ref{fig:transcoder1}) were developed to interpret the computation of the MLP sublayer \cite{dunefsky2024transcoders}. They allow for the discovery of features involved in the MLP's transformation. Transcoders are identical in structure to an SAE consisting of an encoder and a decoder. They differ primarily in their training objective: SAEs are trained to reconstruct their input (input $\to$ input), whereas Transcoders are trained to approximate the function of a sub-module, such as mapping an MLP's input directly to its output (input $\to$ output). Crucially, the encoder width is chosen to be much larger than the original MLP's width. This allows the Transcoder to represent features explicitly without superposition, as they do not need to be compressed into a lower-dimensional space.
+
+\subsubsection{Crosscoders}
+\label{crosscoders}
+Crosscoders are introduced as an extension to transcoders by \citet{ameisen2025circuit}. Essentially, Crosscoders are cross-layer transcoders: a crosscoder reads from its layer's residual stream but writes to the reconstruction targets of all subsequent layers \ref{fig:transcoder2}. The motivation behind this approach is to prevent the re-discovery of certain features. \citet{ameisen2025circuit} mentions that this simplifies the discovered circuits.
+
+\subsection{Analytical Feature Edges}
+\label{anal}
+
+The works utilizing analytical edge weights describe similar methods. In both SAEs and Transcoders, a feature $f$ is written to the residual stream via its decoder $W_{dec}^f$ (scaled by activation) and computed by projecting the stream onto its encoder $W_{enc}^f$. If $W_{dec}^a$ aligns with $W_{enc}^b$, feature $a$ strongly contributes to feature $b$.
+
+\subsubsection{Direct Attribution}
+This measures the direct contribution of an upstream feature $a$ to a downstream feature $b$ \textbf{at the same token} through the residual stream.
+
+\begin{equation}
+\label{direct-equation}
+\text{Attr}(a \to b) = W_{enc}^b W_{dec}^a \cdot \text{activation}_a
+\end{equation}
+
+
+\subsubsection{Attention Attribution}
+Feature $a$ can also attribute to feature $b$ (potentially residing on a different token) by mediating through an attention head. Following \citet{elhage2021mathematical}, the Attention mechanism consists of two independent circuits: the QK circuit and the OV circuit. If the QK scores (attention scores) are treated as fixed, the attention mechanism is functionally described by the OV circuit, where QK scores act as scalar scaling factors. Thus, for a fixed pattern, attention becomes a linear transformation of the residual stream defined by $W_{OV} = W_O W_V$.
+
+\paragraph{OV Circuit Attribution}
+The contribution of feature $a$ (at token i) to feature $b$ (at token j), mediated by the OV circuit of a specific head, is given by:
+
+\begin{equation}
+\label{ov-equation}
+\text{Attr}_{OV}(a^{(i)} \to b^{(j)}) = W_{enc}^b (W_O W_V) W_{dec}^a \cdot \text{AttnScore}_{j,i} \cdot \text{activation}_{a,i}
+\end{equation}
+
+\paragraph{QK Circuit Attribution}
+The OV circuit explains \textit{what} information is moved by the attention head, but fails to capture \textit{why} it was moved, as it treats attention scores as fixed constants. To understand the composition of the attention pattern itself, we look at the QK circuit.
+
+The attention score between token $i$ (Query) and token $j$ (Key) can be decomposed into the interaction between specific feature pairs. The contribution of feature $a$ (active at token $i$) and feature $b$ (active at token $j$) to the attention score is defined as:
+
+\begin{equation}
+\label{qk-equation}
+\text{AttnScore}(a^{(i)}, b^{(j)}) = (W_{dec}^a)^T W_Q^T W_K W_{dec}^b \cdot \text{activation}_{a,i} \cdot \text{activation}_{b,j}
+\end{equation}
+
+This term captures the ``resonance'' between feature $a$ in the query and feature $b$ in the key, determining how strongly the head attends to token $j$ based on these specific features.
+
+
+\section{Discovering Feature Circuits}
+
+Existing works in the feature circuit discovery domain first extract interpretable features using either transcoder variants \cite{ameisen2025circuit, dunefsky2024transcoders, ge2024automatically} or sparse autoencoders \cite{attention_saes_4, ge2024automatically, he2024dictionary, marks2024sparse}. To link the extracted features into circuits, the dominant methodology is to define analytical feature edges (Section \ref{anal}). Only \citet{marks2024sparse} utilizes patching.
+
+\subsection{Transcoder Feature Circuits}
+
+\citet{dunefsky2024transcoders} analyzes the effectiveness of transcoders in circuit discovery. Their work does not rely on using SAEs to interpret the attention layers. Instead, they simplify the attention module by treating attention scores as fixed and considering only the OV circuitry. Thus, the information flow within the attention module is analyzed, but not the information routing (QK circuitry).
+
+Two types of feature interactions are noted: direct interaction (Equation \eqref{direct-equation}) and OV-mediated interaction. Their formulation of the OV attribution differs slightly from Equation \eqref{ov-equation}. They formulate it such that the attribution of a source token $x_{pre}^{(i)}$ onto the target feature $b^{(j)}$ is analyzed; thus, a token with high attribution to feature $j$ through an attention head can be identified:
+
+\begin{equation}
+\label{ov-token-equation}
+\text{Attr}_{OV}(x_{pre}^{(i)} \to b^{(j)}) = \text{AttnScore}_{j,i} \cdot ((W_{OV}^T b^{(j)}) \cdot x_{pre}^{(i)})
+\end{equation}
+
+Then, the target feature is pulled back through the OV circuit of the high-attributing token (See Equation \eqref{ov-recursion-equation}). This results in a new feature vector in the residual stream of the source token, which is treated as a new target to be explained.
+
+\begin{equation}
+\label{ov-recursion-equation}
+f_{new}^{(i)} = \text{AttnScore}_{j,i} \cdot (W_{OV}^T b^{(j)})
+\end{equation}
+
+The authors employ a backwards iterative circuit discovery scheme starting from a target feature. High-attributing upstream features are identified, and the process recurses for those (See Figure \ref{fig:transcoder_method}).
+
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{wo.png}
+    \caption{A visualization of the circuit-finding algorithm \cite{dunefsky2024transcoders}}
+    \label{fig:transcoder_method}
+\end{figure}
+
+
+\citet{ameisen2025circuit} replaces the MLP layers with crosscoders (see Section \ref{crosscoders}) to obtain an interpretable replacement model. Similar to \citet{dunefsky2024transcoders}, a forward pass is performed to cache the active features and attention patterns. Only the OV circuit is analyzed, while the QK circuit (attention scores) is treated as fixed. By freezing the attention patterns and normalization denominators (effectively applying stop-gradients to all non-linearities), the replacement model is linearized with respect to the input. A feature in a crosscoder lives in (writes to) many layers simultaneously. Thus, when a feature attributes to another feature, the effect is aggregated across all layers it interacts with.
+
+The attribution from feature $a$ (at token $i$) to feature $b$ (at token $j$) is given by:
+
+\begin{equation}
+\label{crosscoder-equation}
+\text{Attr}(a^{(i)} \to b^{(j)}) = \text{activation}_{a,i} \cdot \sum_{\ell_a \le \ell < \ell_b} \left( (W_{dec}^{a, \ell})^T J_{i, \ell \to j, \ell_b}^{\nabla} W_{enc}^{b} \right)
+\end{equation}
+
+Summation runs over all layers $\ell$ that feature $a$ writes to (up to $\ell_b$). $J_{i, \ell \to j, \ell_b}^{\nabla}$ is the Jacobian of the frozen residual stream, representing the linear transformation the feature vector undergoes as it transports from layer $\ell$ to layer $\ell_b$. The authors provide an efficient way to compute the Jacobian using the gradients of the frozen model. The backwards recursive circuit forming procedure is largely similar to \citet{dunefsky2024transcoders}.
+
+
+\subsection{Transcoders \& SAEs Feature Circuits \cite{ge2024automatically}}
+
+\citet{ge2024automatically} constructs a linear computation graph of active SAE and Transcoder features for a given input. This graph is then pruned to isolate the relevant circuit for a target output using a gradient-based method termed Hierarchical Attribution. Three distinct types of feature interactions are analyzed: Direct attribution from an upstream feature $a$ to a Transcoder feature $b$ (Equation \eqref{direct-equation}); Attribution mediated by the attention output (OV) circuit from an upstream feature $a^{(i)}$ to feature $b^{(j)}$ (Equation \eqref{ov-equation}); and Feature-feature resonance responsible for generating the attention score itself (Equation \eqref{qk-equation}). Circuit discovery begins with a forward pass to identify active SAE/Transcoder features and QK scores (attention patterns). These active features are linked via edges corresponding to direct and OV-mediated attribution. The resulting dense graph is then pruned with respect to a target output, such as a logit, to isolate the relevant subgraph. The pruning mechanism operates via a backward breadth-first traversal starting from the output. A node is removed if its attribution—calculated as the product of its activation and the summed gradients from its \textit{non-pruned} successors—falls below a designated threshold. Finally, while the OV circuit explains \textit{what} information is moved by an attention head, it treats attention scores as fixed. To capture \textit{why} specific information was moved, important attention scores are analyzed using Equation \eqref{qk-equation}.
+
+\subsection{SAE Feature Circuits}
+
+\citet{he2024dictionary} places SAEs on the Embeddings, Attention outputs, and MLP outputs. They define and analyze three types of feature interactions: Upstream feature $\to$ Attention output feature (Equation \eqref{ov-equation}), Feature-Feature resonance for an attention score (Equation \eqref{qk-equation}), and Upstream feature $\to$ MLP output feature. To explain MLP mediation, the authors introduce \textit{Approximate Direct Contribution} (ADC), which linearizes the MLP layer for a specific input, achieved by freezing the activation states of ReLU (binary) and GeLU (slope). The contribution of an upstream feature $a$ (with scalar activation $a$ and decoder $W_{dec}^a$) to a downstream MLP feature $b$ (with encoder $W_{enc}^b$) is defined as:
+
+\begin{equation}
+\label{adc-equation}
+\text{ADC}(a \to b) = W_{enc}^b W_{out} \left( (W_{in} W_{dec}^a \cdot a) \odot \sigma'(W_{in} x_{\text{total}}) \right)
+\end{equation}
+
+where $W_{in}$ and $W_{out}$ are the MLP's internal weights, and $\sigma'$ represents the frozen activation states computed on the total input $x_{\text{total}}$. The backwards recursive circuit-forming procedure is similar to \citet{dunefsky2024transcoders}. Important attention scores are then explained with Equation \eqref{qk-equation}.
+
+\citet{ameisen2025circuit} notes that the inability to explain attention patterns is a significant limitation of their method, as these patterns are often the crux of model behavior. In their successor work, \citet{kamath2025tracing} address this by extending the method to explicitly trace attention computation. Their previous formulation of attribution between features (Equation \eqref{crosscoder-equation}) implicitly summed over all possible paths between features. This contrasts with the method in Equation \eqref{ov-equation}, which expresses attribution mediated by a specific head. The aggregation in Equation \eqref{crosscoder-equation} makes it difficult to isolate the dominant attention head for a given attribution, preventing us from tracing the routing logic. The method they settled on instead places Weakly Causal Cross Coders (WCCs) on the residual stream of every layer. These are similar to SAEs but read from the residual stream at layer $L$ and reconstruct the residual streams at layers $L, L+1, \dots, N$. Circuits are then formed by connecting features only to those in adjacent layers. The authors then analyze the contribution of a particular head to an edge $(a \to b)$ using a method very similar to Equation \eqref{ov-equation}. Once the dominant attention head for an edge is identified, the authors use the bilinear decomposition in Equation \eqref{qk-equation} to explain the attention pattern itself. Their implementation extends the theoretical equation to account for RoPE, LayerNorms, and biases. Building the circuit follows a backwards iterative process similar to that described in \citet{dunefsky2024transcoders}.
+
+
+\citet{marks2024sparse} place SAEs on attention and MLP outputs, as well as residual streams. Rather than relying on analytical edges, they use patching to filter nodes and edges, thereby extracting the circuit for a target metric. The nodes consist of the active SAE features for the given inputs. The method performs attribution patching on these features to isolate those relevant to the computation of $m$. Subsequently, they perform edge-patching to quantify and filter the edges connecting the relevant features.
+
+\section{Results}
+
+These works successfully discover interpretable circuits using the aforementioned methods, typically for a target logit or an intermediate feature. This section presents some discovered circuitry for specific model behaviors.
+
+\subsection{Subject-Verb Agreement}
+\citet{marks2024sparse} study the subject-verb agreement task using the template ``The girl/girls that the teacher sees has/have''. They discover the circuitry for this task for both Pythia-70M and Gemma-2-2B. It is observed that both models employ similar internal mechanisms (See Figure \ref{fig:sae-circuit}): first, they detect the grammatical number of the subject. Subsequently, a PP/RC detection component identifies the start of a distractor phrase, while a PP/RC end detection node signals the transition to the main verb.
+
+\subsection{World Models}
+\citet{attention_saes_4} uncovers the mechanism responsible for handling piece flipping in Othello-GPT, a GPT trained on the Othello game, as illustrated in Figure \ref{fig:adc-circuit}. Specifically, Layer 0 features retrieve the history of earlier moves to identify occupied cells. The Layer 1 MLP performs a logical AND operation on these features to detect whether a middle piece is captured(flipped), subsequently activating the Layer 1 feature corresponding to the updated board state.
+
+\begin{figure}[htbp]
+    \centering
+    % First Figure
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{adc2.png}
+        \caption{An example of interpretable decomposition of MLP dictionary features. \cite{attention_saes_4}}
+        \label{fig:adc-circuit}
+    \end{minipage}
+    \hfill % Adds flexible space between the images
+    % Second Figure
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        \includegraphics[width=0.8\linewidth]{sae-figure.png}
+        \caption{Summary of Pythia’s (a) and Gemma 2’s (b) circuits for agreement across RC. \cite{marks2024sparse}}
+        \label{fig:sae-circuit}
+    \end{minipage}
+\end{figure}
+
+\subsection{Induction}
+
+\citet{ge2024automatically} revisits the induction mechanism. Induction Heads \cite{olsson2022context} are attention heads responsible for copying content from earlier context ($[A][B] \dots [A] \rightarrow [B]$). This behaviour is believed to be responsible for most in-context learning. \citet{ge2024automatically} seeks to understand this behaviour in a feature-based granularity as opposed to previous work which analyzed at the level of attention heads.
+
+The prompt ``Video in WebM support: Your browser doesn't support HTML5 video in Web'' $\rightarrow$ ``M'' is used to discover the circuit accounting for the final ``M'' token. Figure \ref{fig:induction-circuit} displays the discovered circuitry. The authors identify the feature responsible for this as the Capital Induction feature (see Figure \ref{fig:induction-circuit}) which influences the logits of single capital letters. The Capital Induction feature essentially copies the ``M'' feature to the last token. The features responsible to route this feature from token ``M'' to the last token are the ``Web Preceding'' feature (active at the first ``M'' token) and the ``Web'' feature (active at the last token). These two features interact within the L5 attention head (specifically L5H1) to trigger the copying of the ``M'' feature. Consequently, L5H1 is identified as an Induction Head that facilitates the activation of various induction features.
+
+\begin{figure}[htbp]
+    \centering
+    % First Image
+    \begin{minipage}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[width=1\linewidth]{induction-circuit.png}
+        \caption{Figure visualizing how the model predicts the token ``M'' in the sequence ``...Video in WebM'' by copying it from a previous occurrence. \cite{ge2024automatically}}
+        \label{fig:induction-circuit}
+    \end{minipage}
+    \hfill % Adds flexible space between the columns
+    % Second Image
+    \begin{minipage}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[width=0.7\linewidth]{hallucination.png}
+        \caption{Summary of the entity recognition mechanism. A family of related features are summarized in nodes; blue lines indicate inhibitory attribution edges \cite{lindsey2025biology}.}
+        \label{fig:hallucination-circuit}
+    \end{minipage}
+\end{figure}
+\citet{kamath2025tracing} performs a similar analysis on the induction mechanism and reaches conclusions consistent with \citet{ge2024automatically}. They study the prompt: ``I always loved visiting Aunt Sally. Whenever I was feeling sad, Aunt $\to$ Sally''. The discovered circuit copies information from the first ``Sally'' token via an induction head. The ``Aunt'' feature (active on the final token) acts as the Query and resonates with the ``name of Aunt/Uncle'' feature on the first ``Sally'' token, which acts as the Key. Crucially, this ``name of Aunt/Uncle'' feature represents that the token ``Sally'' was preceded by ``Aunt'', allowing the induction head to identify it as the correct name to retrieve.
+
+\subsection{Hallucinations}
+\citet{ameisen2025circuit} utilizes their circuit discovery method to analyze several interesting behaviors in Claude 3.5 in their successor paper \cite{lindsey2025biology}.
+
+Hallucinations are a critical impediment to the adoption of LLMs in critical scenarios. \citet{lindsey2025biology} perform an analysis on the underlying circuitry regarding hallucinations. The authors argue that, by default, the models contain a ``Can't Answer'' circuit, likely formed during the fine-tuning phase, that is inhibited in the presence of known entities. Faulty inhibitions cause hallucinations. Figure \ref{fig:hallucination-circuit} displays a simplified attribution graph constructed on the first token of the Assistant's apology. One interesting fact about the ``Can't Answer'' feature is that it is observed to always fire on the token ``Assistant''. Therefore, the model is skeptical about the query by default. This ``Can't Answer'' feature needs to be inhibited by ``Known Answer'' features in order to give an answer. The authors perform intervention analysis on a case where the model refuses to give an answer. Increasing the ``Known Answer'' features manually results in a hallucinated response. The more they are increased, the more severe the hallucination becomes. The authors argue hallucinations are caused by the misfiring of these ``Known Answer'' inhibitory features. For example, a known entity may cause these features to fire in the wrong context. In a case study, the prompt ``Human: Name one paper written by Andrej Karpathy'' resulted in a hallucinated output. Andrej Karpathy is a known researcher, but the model does not know any research papers by him. Yet, because Andrej Karpathy is a known entity, the ``Known Answer'' features misfires and model hallucinates a paper.
+
+
+
+\subsection{Unfaithful Reasoning}
+\label{unfaithful}
+
+CoT reasoning enables many complex abilities in LLMs. However, it can be unfaithful, meaning that the underlying mechanism driving the output does not match the CoT prompts \cite{turpin2023language}.
+
+\citet{lindsey2025biology} explores this by prompting two equations to Claude: \texttt{floor(5*cos(23423))} and \texttt{floor(5*(sqrt(0.64)))}. Claude can calculate \texttt{sqrt(0.64)} easily but not \texttt{cos(23423)}. They hint the model by saying they calculated the end result as 4. In the complex case, they observe the underlying CoT circuit is formed backwards using the hinted value 4, and the model reaches an incorrect solution of 4. The hinted value is explicitly observed in the CoT circuit; thus, the model concludes on the hinted value, even when the hint is changed to 1, 2, or 3. They name this behavior Motivated Reasoning. In the easy case, the hinted value is not in the CoT circuit, thus the model reaches a correct result no matter the hinted value, named faithful reasoning. The method used to form these circuits fails to understand why the model decided to go with Motivated Reasoning—that is, why it attended to the human's hinted value in the computation of the equation. Because attention patterns are not explained in this work, the authors note this as a limitation.
+
+\subsection{Counting}
+
+
+\citet{gurnee2025manifolds} study the mechanism of linebreaking in fixed-width text. Using methods established in \citet{ameisen2025circuit}, the authors construct an attribution graph for the newline token in a fixed-width generation task. They identify a family of features representing the current character count and the line width constraint, which the model combines to determine the end of the line. A crucial finding of this work is that interpreting these feature sets as 1D feature manifolds reveals a simpler mechanism. These manifolds exist as spirals in a high-dimensional space and possess a highly oscillatory structure. The model computes the current character count by rotating the position manifold—where angular movement corresponds to addition—and detects the line boundary through the geometric interference between the position and width manifolds.
+
+
+\section{Discussion}
+
+The surveyed works represent a paradigm shift in mechanistic interpretability, moving from the analysis of polysemantic neurons and coarse-grained components (e.g., attention heads) toward the construction of fine-grained sparse feature circuits. Sparse Autoencoders (SAEs) and Transcoders enable interpretable, fine-grained analysis of transformers. By decomposing complex, polysemantic neural activations into interpretable sparse features, the works reviewed here successfully recover human-understandable algorithms for induction and counting, while revealing the mechanisms behind hallucinations, unfaithful reasoning, and hidden goals. Feature circuits are not merely descriptive. \citet{marks2024sparse} edit their network to improve its generalization. Similarly, \citet{ameisen2025circuit}. and \citet{ge2024automatically}. validate their graphs through steering and ablation experiments.
+
+\section{Limitations}
+
+Despite these advancments, limitations remain. Transcoders, like SAEs, are approximations of the underlying model, and the resulting reconstruction error may result in the loss of key information. Some works treat Query-Key (QK) circuitry as fixed scores \cite{ameisen2025circuit, dunefsky2024transcoders}, missing integral insights into model behavior. Methods that trace attention scores \cite{kamath2025tracing, ge2024automatically, he2024dictionary} fail to account for the non-linear softmax operation. The resulting computational graphs are often highly complex and difficult to interpret. A single concept often appears split across several features, manual grouping and other simplifications are required to make the circuits understandable. Most works discover circuits that are local to a specific prompt by linearizing the model with respect to that input. Constructing global circuits remains highly challenging. Although Transcoders represent a step toward global circuitry by providing input-invariant terms in the edges, fully generalized circuit discovery is not yet solved. This circuit discovery work is difficult to scale; currently, only \citet{ameisen2025circuit} and \citet{kamath2025tracing} perform analysis on production-scale models. Furthermore, there is no established benchmark or method that all works resort to for comparing the fidelity and utility of their discovery techniques.
+
+\section{Future Research}
+
+Future research must focus on reducing reconstruction errors in replacement models, addressing the ``feature splitting'' phenomenon that currently necessitates manual grouping, and scaling these techniques to fully explain the global, input-invariant algorithms governing frontier models.
+
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}
